@@ -6,9 +6,10 @@ import bitops
 import complex
 import hashes
 import math
-import nre except toSeq
+# import nre except toSeq
 import os
 import parseutils
+import regex
 import sets
 import streams
 import strformat
@@ -386,7 +387,7 @@ proc parseInt64(s: string, radix: range[2u..16u]): int64 =
     r = r * radix + uint64(DIGITS.find c)
   result = sign * int64(r)
 
-var HEX_PATTERN = re"^([0-9A-Fa-f]{2}([0-9A-Fa-f]{2})?([0-9A-Fa-f]{4})?)$"
+var HEX_PATTERN = re2"^([0-9A-Fa-f]{2}([0-9A-Fa-f]{2})?([0-9A-Fa-f]{4})?)$"
 
 proc parseEscapes(s: string): string =
   result = s
@@ -413,7 +414,7 @@ proc parseEscapes(s: string): string =
           break
         var hexpart = s[i + 2..i + slen - 1]
         # echo &"hexpart = {hexpart}"
-        if not hexpart.match(HEX_PATTERN).isSome:
+        if not hexpart.match(HEX_PATTERN):
           failed = true
           break
         var es = parseInt64(hexpart, 16u)
@@ -449,9 +450,9 @@ proc parseEscapes(s: string): string =
 #       result.addEscapedChar(c)
 #     else: add(result, c)
 
-var OCTAL_PATTERN = re"^[0-7]*$"
+var OCTAL_PATTERN = re2"^[0-7]*$"
 
-proc isOctal(s: string): bool = s.match(OCTAL_PATTERN).isSome
+proc isOctal(s: string): bool = s.match(OCTAL_PATTERN)
 
 func hasExpMinus(text: seq[Rune]): bool =
   var i = text.find(R('-'))
@@ -1434,9 +1435,9 @@ proc `==`*(cv1, cv2: ConfigValue): bool =
   of InternalMappingValue: return cv1.internalMappingValue ==
       cv2.internalMappingValue
 
-var ISO_DATETIME_PATTERN = re(r"^(\d{4})-(\d{2})-(\d{2})(([ T])(((\d{2}):(\d{2}):(\d{2}))(\.\d{1,6})?(([+-])(\d{2}):(\d{2})(:(\d{2})(\.\d{1,6})?)?)?))?$")
-var ENV_VALUE_PATTERN = re(r"^\$(\w+)(\|(.*))?$")
-var INTERPOLATION_PATTERN = re(r"\$\{([^}]+)\}")
+var ISO_DATETIME_PATTERN = re2(r"^(\d{4})-(\d{2})-(\d{2})(([ T])(((\d{2}):(\d{2}):(\d{2}))(\.\d{1,6})?(([+-])(\d{2}):(\d{2})(:(\d{2})(\.\d{1,6})?)?)?))?$")
+var ENV_VALUE_PATTERN = re2(r"^\$(\w+)(\|(.*))?$")
+var INTERPOLATION_PATTERN = re2(r"\$\{([^}]+)\}")
 
 proc notImplemented(s: string = "") =
   var e: ref CatchableError
@@ -1477,61 +1478,60 @@ proc `[]`*(self: Config, key: string): ConfigValue
 
 proc defaultStringConverter(s: string, cfg: Config): ConfigValue =
   result = ConfigValue(kind: StringValue, stringValue: s)
-  var m = s.match(ISO_DATETIME_PATTERN)
+  var m: RegexMatch2
+  var matches = s.match(ISO_DATETIME_PATTERN, m)
 
-  if m.isSome:
+  if matches:
     var dt: DateTime
-    var groups = m.get.captures
-    var year = parseInt(groups[0])
-    var month = parseInt(groups[1])
-    var day = parseInt(groups[2])
-    var hasTime = groups.contains(4)
+    var year = parseInt(s[m.group(0)])
+    var month = parseInt(s[m.group(1)])
+    var day = parseInt(s[m.group(2)])
+    var hasTime = m.group(4).a >= 0
 
     if not hasTime:
       dt = dateTime(year, Month(month), day)
       result = ConfigValue(kind: DateTimeValue, datetimeValue: dt)
     else:
-      var hour = parseInt(groups[7])
-      var minute = parseInt(groups[8])
-      var second = parseInt(groups[9])
-      var hasOffset = groups.contains(12)
+      var hour = parseInt(s[m.group(7)])
+      var minute = parseInt(s[m.group(8)])
+      var second = parseInt(s[m.group(9)])
+      var hasOffset = m.group(12).a >= 0
       var nanos = 0
 
-      if groups.contains(10):
-        nanos = int(math.round(parseFloat(groups[10]) * 1.0e9))
+      if m.group(10).a >= 0:
+        nanos = int(math.round(parseFloat(s[m.group(10)]) * 1.0e9))
       if not hasOffset:
         dt = dateTime(year, Month(month), day, hour, minute, second, nanos)
       else:
-        var sign = if groups[12] == "-": -1 else: 1
-        var ohour = parseInt(groups[13])
-        var ominute = parseInt(groups[14])
-        var osecond = if not groups.contains(16): 0 else: parseInt(groups[16])
+        var sign = if s[m.group(12)] == "-": -1 else: 1
+        var ohour = parseInt(s[m.group(13)])
+        var ominute = parseInt(s[m.group(14)])
+        var osecond = if m.group(16).a < 0: 0 else: parseInt(s[m.group(16)])
         var tz = statictZ(sign * ohour, sign * ominute, sign * osecond)
         dt = dateTime(year, Month(month), day, hour, minute, second, nanos, tz)
 
     result = ConfigValue(kind: DateTimeValue, datetimeValue: dt)
     return
-  m = s.match(ENV_VALUE_PATTERN)
-  if m.isSome:
-    var groups = m.get.captures
-    var varName = groups[0]
+  matches = s.match(ENV_VALUE_PATTERN, m)
+  if matches:
+    var varName = s[m.group(0)]
     if existsEnv(varName):
       result = ConfigValue(kind: StringValue, stringValue: getEnv(varName))
-    elif groups.contains(1): # has pipe
-      result = ConfigValue(kind: StringValue, stringValue: groups[2])
+    elif m.group(1).a >= 0: # has pipe
+      result = ConfigValue(kind: StringValue, stringValue: s[m.group(2)])
     else:
       result = ConfigValue(kind: NoneValue)
     return
-  m = s.find(INTERPOLATION_PATTERN)
-  if m.isSome:
+  matches = s.find(INTERPOLATION_PATTERN, m)
+  if matches:
     var pos = 0
     var parts: seq[string] = @[]
     var failed = false
 
-    for m in s.findIter(INTERPOLATION_PATTERN):
-      var outer = m.captureBounds[-1]
-      var inner = m.captureBounds[0]
-      var path = s[inner.a..inner.b]
+    for m in s.findAll(INTERPOLATION_PATTERN):
+      var outer = m.boundaries
+      var inner = m.group(0)
+      var path = s[inner]
 
       if pos < outer.a:
         parts.add(s[pos..outer.a - 1])
@@ -1637,10 +1637,10 @@ proc fromSource*(source: string): Config =
   var stream = newStringStream(source)
   result.load(stream)
 
-var IDENTIFIER_PATTERN = re(r"(*U)^(?!\d)(\w+)$")
+var IDENTIFIER_PATTERN = re2(r"^[^\d\W]\w*$")
 
 proc isIdentifier(s: string): bool =
-  s.match(IDENTIFIER_PATTERN).isSome
+  s.match(IDENTIFIER_PATTERN)
 
 proc parsePath(s: string): ASTNode =
 

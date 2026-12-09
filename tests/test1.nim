@@ -1,5 +1,5 @@
 #
-# Copyright 2016-2023 by Vinay Sajip. All Rights Reserved.
+# Copyright 2016-2026 by Vinay Sajip. All Rights Reserved.
 #
 import sequtils
 import unittest
@@ -10,7 +10,7 @@ include ../src/config
 proc dataFilePath(paths: varargs[string]): string =
   currentSourcePath.parentDir / "resources" / paths.join("/")
 
-var separatorPattern = re"^-- ([A-Z]\d+) [-]+"
+var separatorPattern = re2"^-- ([A-Z]\d+) [-]+"
 
 proc loadData(fn: string): Table[string, string] =
   result = initTable[string, string]()
@@ -18,14 +18,14 @@ proc loadData(fn: string): Table[string, string] =
   var value: seq[string] = @[]
 
   for line in lines(fn):
-    var matched = line.match(separatorPattern)
-    if not matched.isSome:
+    var m: RegexMatch2
+    var matched = line.match(separatorPattern, m)
+    if not matched:
       value.add(line)
     else:
-      var matches = matched.get.captures
       if len(key) > 0 and len(value) > 0:
         result[key] = value.join("\n")
-      key = matches[0]
+      key = line[m.group(0)]
       value = @[]
 
 #

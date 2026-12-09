@@ -23,11 +23,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        nim-version:
-          - '1.6.x'
-          - '2.0.x'
-          - '2.2.x'
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        nim-version: ['1.6.x', '2.0.x', '2.2.x', '2.4.x']
 
     steps:
       - uses: actions/checkout@v4
@@ -45,10 +42,9 @@ jobs:
           nim-version: ${{ matrix.nim-version }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Ensure PCRE available
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.os == 'ubuntu-24.04' }}
         run: |
-          # Confusingly, apparently libpcre2-dev is newer than libpcre3-dev
-          sudo apt update && sudo apt install libpcre2-dev
+          sudo apt update && sudo apt install libpcre3-dev
       - name: Run tests on POSIX
         if: ${{ matrix.os != 'windows-latest' }}
         run: |

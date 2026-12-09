@@ -1,5 +1,5 @@
 #
-# Copyright 2016-2021 by Vinay Sajip (vinay_sajip@yahoo.co.uk). All Rights Reserved.
+# Copyright 2016-2026 by Vinay Sajip (vinay_sajip@yahoo.co.uk). All Rights Reserved.
 #
 import algorithm
 import bitops
